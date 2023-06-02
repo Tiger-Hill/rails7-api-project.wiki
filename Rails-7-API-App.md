@@ -4,6 +4,8 @@ This is a pretty (borderline excessively) detailed guide to help you set up a fu
 
 From my choice of ruby / rails versions over `rails-jsonapi` to `friendly_id`: I have made many choices that you are welcome to change or disregard. Please jump to the appendix at the end to see which gems I've selected with links to relevant documentation or the [repo](https://github.com/Tiger-Hill/rails7-api-project/) for the below. Special thanks to [focus-me34](https://github.com/Focus-me34) & [mwinterdata](https://github.com/mwinterdata) for helping me with this :)
 
+Note: one thing that's outstanding is conversion between Ruby's native `snake_case` and JS's `camelCase` but that's to come.
+
 ## App setup
 
 Set up a new Rails project without the default testing suite, with postgres, called `rails7-api-project`
