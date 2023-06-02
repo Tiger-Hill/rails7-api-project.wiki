@@ -928,6 +928,11 @@ class UserDetailPolicy < ApplicationPolicy
 end
 ```
 
+If you have not alreeady, restart the server with `Ctrl + c` and then again
+```bash
+rails s
+```
+
 Now, we should not be able to change u2's email with u1's credentials anymore
 ```bash
 curl -XPATCH -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNjg0NTE1ODM5LCJleHAiOjE2ODQ2MDIyMzksImp0aSI6IjEyYzkxMWY4LWJlZDQtNDUxNi1hZDU3LTJjNzE2OWRhODc2YSJ9.b6QQBn4zJrG2lpI7wpYDg7I93XH22NHx52loy71I3L0" -H "Content-Type: application/json" -d '{ "user_detail": { "first_name": "Jacqueline"} }' http://localhost:3000/api/v1/user_details/eb2a7d38503a
