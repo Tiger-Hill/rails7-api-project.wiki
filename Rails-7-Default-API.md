@@ -928,7 +928,7 @@ class UserDetailPolicy < ApplicationPolicy
 end
 ```
 
-If you have not alreeady, restart the server with `Ctrl + c` and then again
+If you have not already, restart the server with `Ctrl + c` and then again
 ```bash
 rails s
 ```
