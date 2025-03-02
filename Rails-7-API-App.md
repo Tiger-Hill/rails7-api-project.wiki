@@ -1,8 +1,8 @@
-Pre-requisites: Rails 7.0.4.3, Ruby 3.2.1, current as of 2023/06/01
+Pre-requisites: Rails 7.0.4.3, Ruby 3.2.1, current as of 2025/03/02
 
 This is a pretty (borderline excessively) detailed guide to help you set up a fully rounded development environment for a Rails 7 app in API mode. This can be puzzled together within days for a non-novice dev, but I wanted to save you the pain from chasing down various error messages to efficiently get to a developer-friendly setup within a few hours. 
 
-From my choice of ruby / rails versions over `rails-jsonapi` to `friendly_id`: I have made many choices that you are welcome to change or disregard. Please jump to the appendix at the end to see which gems I've selected with links to relevant documentation or the [repo](https://github.com/Tiger-Hill/rails7-api-project/) for the below. Special thanks to [focus-me34](https://github.com/Focus-me34) & [mwinterdata](https://github.com/mwinterdata) for helping me with this :)
+From my choice of ruby / rails versions over `jsonapi-serializer` to `friendly_id`: I have made many choices that you are welcome to change or disregard. Please jump to the appendix at the end to see which gems I've selected with links to relevant documentation or the [repo](https://github.com/Tiger-Hill/rails7-api-project/) for the below. Special thanks to [focus-me34](https://github.com/Focus-me34) & [mwinterdata](https://github.com/mwinterdata) for helping me with this :)
 
 Note: one thing that's outstanding is conversion between Ruby's native `snake_case` and JS's `camelCase` but that's to come.
 
@@ -105,6 +105,15 @@ class User < ApplicationRecord
          :recoverable, :rememberable, :validatable,
          :jwt_authenticatable,
          jwt_revocation_strategy: JwtDenylist
+
+  extend FriendlyId
+  friendly_id :uuid, use: [ :slugged, :finders ]
+
+  has_one :user_detail
+
+  def user_user_detail_slug
+    self.user_detail.slug
+  end
 end
 ```
 
@@ -202,10 +211,12 @@ class Users::SessionsController < Devise::SessionsController
     self.resource = warden.authenticate!(auth_options)
     sign_in(resource_name, resource)
     yield resource if block_given?
-    render jsonapi: resource,
-      include: [ :user_detail ],
-      meta: { message: "Successfully logged in!" },
-      status: :ok
+
+    options = {}
+    options[:meta] = { message: 'Successfully logged in.' }
+    json_hash = UserSerializer.new(resource, options).serializable_hash
+
+    render json: json_hash, status: 200
   end
 
   def destroy
@@ -219,23 +230,27 @@ class Users::SessionsController < Devise::SessionsController
   private
 
   def respond_to_on_destroy
-      log_out_success && return if current_user
-
-      log_out_failure
-    end
+    log_out_success && return if current_user
+    log_out_failure
+  end
 
   def log_out_success
-    render jsonapi: [],
-      meta: { message: "You have been logged out." },
-      status: 200
+    options = {}
+    options[:meta] = { message: 'You have been logged out.' }
+    json_hash = UserSerializer.new(nil, options).serializable_hash
+
+    render json: json_hash, status: 200
   end
 
   def log_out_failure
-    render jsonapi_errors: [],
-      meta: { message: "Log out failed." },
-      status: 422
+    options = {}
+    options[:meta] = { error_message: 'Log out failed.' }
+    json_hash = UserSerializer.new(nil, options).serializable_hash
+
+    render json: json_hash, status: 422
   end
 end
+
 ```
 
 Create a registrations controller
@@ -245,6 +260,8 @@ touch app/controllers/users/registrations_controller.rb
 
 Use this in the registrations controller
 ```ruby
+# *** registrations_controller.rb ***
+
 # *** registrations_controller.rb ***
 
 class Users::RegistrationsController < Devise::RegistrationsController
@@ -271,11 +288,12 @@ class Users::RegistrationsController < Devise::RegistrationsController
       else
         expire_data_after_sign_in!
       end
-      render jsonapi: resource,
-        include: [ :user_detail ],
-        fields: { user_details: [:slug] },
-        meta: { message: "Successfully signed up." },
-        status: :ok
+
+      options = {}
+      options[:meta] = { message: 'Successfully signed up.' }
+      json_hash = UserSerializer.new(resource, options).serializable_hash
+
+      render json: json_hash, status: 200
     else
       # clean_up_passwords resource
       set_minimum_password_length
@@ -286,26 +304,33 @@ class Users::RegistrationsController < Devise::RegistrationsController
       else
         message = "User couldn't be created. #{user_detail.errors.full_messages.to_sentence}"
       end
-      render jsonapi_errors: resource.errors,
-        meta: { message: message },
-        status: 422
+
+      options = {}
+      options[:meta] = { message: message }
+      json_hash = UserSerializer.new(nil, options).serializable_hash
+
+      render json: json_hash, status: 422
     end
   end
 
   def update
     self.resource = resource_class.to_adapter.get!(send(:"current_#{resource_name}").to_key)
     resource_updated = update_resource(resource, account_update_params)
-    render jsonapi: resource,
-      include: [ :user_detail ],
-      fields: { user_details: [:slug] },
-      meta: { message: "Successfully updated details." },
-      status: :ok
+
+    options = {}
+    options[:include] = [:user_detail]
+    options[:meta] = { message: 'Successfully updated user details.' }
+    json_hash = UserSerializer.new(resource, options).serializable_hash
+
+    render json: json_hash, status: 200
   end
 
   def destroy
-    render jsonapi_errors: [],
-      meta: { message: "Please contact tech support to delete your account." },
-      status: 422
+    options = {}
+    options[:meta] = { message: "Please contact tech support to delete your account." }
+    json_hash = UserSerializer.new(nil, options).serializable_hash
+
+    render json: json_hash, status: 422
   end
 
   def cancel
@@ -341,7 +366,7 @@ Rails.application.routes.draw do
 end
 ```
 
-Add this `rack_session_fix.rb` in order to deal with a problematic devise imeplentation for Rails 7. I got this from [here](https://github.com/waiting-for-dev/devise-jwt/issues/235#issuecomment-1214414894).
+Add this `rack_session_fix.rb` in order to deal with a problematic devise implementation for Rails 7. I got this from [here](https://github.com/waiting-for-dev/devise-jwt/issues/235#issuecomment-1214414894).
 ```bash
 touch app/controllers/concerns/rack_session_fix.rb
 ```
@@ -637,24 +662,29 @@ class Api::V1::UserDetailsController < ApplicationController
   before_action :set_user_detail, only: [ :show, :update ]
 
   def show
-    # authorize @user_detail
+    authorize @user_detail
 
-    render jsonapi: @user_detail,
-      include: [ :documents ],
-      status: :ok
+    options = {}
+    options[:meta] = { message: 'Successfully returned user detail.' }
+    json_hash = UserDetailSerializer.new(@user_detail, options).serializable_hash
+
+    render json: json_hash, status: 200
   end
 
   def update
-    # authorize @user_detail
-    
+    authorize @user_detail
+
+    options = {}
     if @user_detail.update(user_detail_params)
-      render  jsonapi: @user_detail,
-              meta: { message: "Successfully updated user details!" },
-              status: :ok
+      options[:meta] = { message: 'Successfully updated user detail.' }
+      json_hash = UserDetailSerializer.new(@user_detail, options).serializable_hash
+
+      render json: json_hash, status: 200
     else
-      render jsonapi_errors: @user_detail,
-        meta: { message: "Failed to update user details (Reason: #{@user_detail.errors.messages})" },
-        status: 409
+      options[:meta] = { error_message: "Failed to update user details (Reason(s): #{@user_detail.errors.full_messages})." }
+      json_hash = UserDetailSerializer.new(@user_detail, options).serializable_hash
+
+      render json: json_hash, status: 409
     end
   end
 
@@ -685,46 +715,39 @@ Add the routes
   end
 ```
 
-Now, let's add some resources so that `rails-jsonapi` knows what to do.
+Now, let's generate some serializers so that `jsonapi-serializer` knows what to do.
 
 ```bash
-mkdir app/resources/
-touch app/resources/serializable_user.rb
-touch app/resources/serializable_user_detail.rb
+rails g serializer User email
+rails g serializer UserDetail email title first_name last_name
 ```
 
-Put the below into the file `serializable_user.rb`
+Put the below into the file `user_serializer.rb`
 ```ruby
-# *** serializable_user.rb ***
+# *** user_serializer.rb ***
 
-class SerializableUser < JSONAPI::Serializable::Resource
-  type 'users'
+class UserSerializer
+  include JSONAPI::Serializer
 
-  id { @object.slug }
+  has_one :user_detail, id_method_name: :user_user_detail_slug
 
-  has_one :user_detail
+  set_id :slug
 
-  attributes :slug, :email
-
+  attributes :email
 end
 ```
 
-Put the below into the file `serializable_user_detail.rb`
+Put the below into the file `user_detail_serializer.rb`
 ```ruby
-# *** serializable_user_detail.rb ***
+# *** user_detail_serializer.rb ***
 
-class SerializableUserDetail < JSONAPI::Serializable::Resource
-  type 'user_details'
-
-  id { @object.slug }
+class UserDetailSerializer
+  include JSONAPI::Serializer
 
   belongs_to :user
+  set_id :slug
 
-  attributes  :slug,
-              :email,
-              :title,
-              :first_name,
-              :last_name
+  attributes :email, :title, :first_name, :last_name
 end
 ```
 
@@ -756,17 +779,17 @@ X-Content-Type-Options: nosniff
 X-Download-Options: noopen
 X-Permitted-Cross-Domain-Policies: none
 Referrer-Policy: strict-origin-when-cross-origin
-Content-Type: application/vnd.api+json
-Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNjg0NTE1NTQ2LCJleHAiOjE2ODQ2MDE5NDYsImp0aSI6Ijg1M2RmNWE0LTUwMTYtNDA3Ni05Y2E1LTYzMjE1MzRiZTU2MyJ9.KIw1ty5uUQtKsmte9oZW-e__idgDOhf90ZMjX2wGdtk
-ETag: W/"1a63d5576b7300538148f51684e78fe4"
+Content-Type: application/json; charset=utf-8
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTI0LCJleHAiOjE3NDEwMDA5MjQsImp0aSI6IjE1NDQ3ZTc0LTMxOWEtNGFjZS1iN2Y5LTQyOGI0N2Y5ZjU2ZSJ9.gCSQ7I_nbxuZkD1KDKVJ3kMaM0TwiTnATq2SKN3AQJ8
+ETag: W/"02c15149397fe4519d60b879dbcf00ca"
 Cache-Control: max-age=0, private, must-revalidate
-X-Request-Id: 544de0b1-79d0-4ab1-b910-6f2419ae186a
-X-Runtime: 0.443025
-Server-Timing: sql.active_record;dur=43.08, start_processing.action_controller;dur=0.20, render.jsonapi-rails;dur=4.04, process_action.action_controller;dur=320.00
+X-Request-Id: 7d9a54da-d389-49e7-973f-79b89e37c949
+X-Runtime: 0.597353
+Server-Timing: sql.active_record;dur=48.54, start_processing.action_controller;dur=0.15, process_action.action_controller;dur=472.89
 vary: Accept, Origin
 Transfer-Encoding: chunked
 
-{"data":{"id":"8d343da8607b","type":"users","attributes":{"slug":"8d343da8607b","email":"u1@user.com"},"relationships":{"user_detail":{"data":{"type":"user_details","id":"97201e7cce8b"}}}},"included":[{"id":"97201e7cce8b","type":"user_details","attributes":{"slug":"97201e7cce8b"}}],"meta":{"message":"Successfully signed up!"},"jsonapi":{"version":"1.0"}}%
+{"data":{"id":"8142dff7f4f9","type":"user","attributes":{"email":"u1@user.com"},"relationships":{"user_detail":{"data":{"id":"f95e6c059de8","type":"user_detail"}}}},"meta":{"message":"Successfully signed up."}}%
 ```
 
 We will now sign in
@@ -783,47 +806,49 @@ X-Content-Type-Options: nosniff
 X-Download-Options: noopen
 X-Permitted-Cross-Domain-Policies: none
 Referrer-Policy: strict-origin-when-cross-origin
-Content-Type: application/vnd.api+json
-Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNjg0NTE1ODM5LCJleHAiOjE2ODQ2MDIyMzksImp0aSI6IjEyYzkxMWY4LWJlZDQtNDUxNi1hZDU3LTJjNzE2OWRhODc2YSJ9.b6QQBn4zJrG2lpI7wpYDg7I93XH22NHx52loy71I3L0
-ETag: W/"9152c635c47f1378477f7bd3dc22c026"
+Content-Type: application/json; charset=utf-8
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTU4LCJleHAiOjE3NDEwMDA5NTgsImp0aSI6ImQwYTcxNWY2LWZkZjItNDQwMy05YTBhLTNhNWM1NTkzODY3MiJ9.kdnfSEprnV2PiASDtmFgR72wflxUXRAQfrkwigWgURU
+ETag: W/"ed8a80347e76e3e5eb5d95927289e56a"
 Cache-Control: max-age=0, private, must-revalidate
-X-Request-Id: 6420f099-18e4-4197-bc40-7eaf8f340637
-X-Runtime: 0.302670
-Server-Timing: start_processing.action_controller;dur=0.27, sql.active_record;dur=3.37, instantiation.active_record;dur=0.43, render.jsonapi-rails;dur=21.16, process_action.action_controller;dur=280.76
+X-Request-Id: d4c39d59-d985-49b5-815a-c17de4f6ddff
+X-Runtime: 0.417739
+Server-Timing: start_processing.action_controller;dur=0.26, sql.active_record;dur=4.13, instantiation.active_record;dur=0.34, process_action.action_controller;dur=379.46
 vary: Accept, Origin
 Transfer-Encoding: chunked
 
-{"data":{"id":"8d343da8607b","type":"users","attributes":{"slug":"8d343da8607b","email":"u1@user.com"},"relationships":{"user_detail":{"data":{"type":"user_details","id":"97201e7cce8b"}}}},"included":[{"id":"97201e7cce8b","type":"user_details","attributes":{"slug":"97201e7cce8b","email":"u1@user.com ","title":"Mr","first_name":"Jack","last_name":"Sparrow"},"relationships":{"user":{"meta":{"included":false}}}}],"meta":{"message":"Successfully logged in!"},"jsonapi":{"version":"1.0"}}%
+{"data":{"id":"8142dff7f4f9","type":"user","attributes":{"email":"u1@user.com"},"relationships":{"user_detail":{"data":{"id":"f95e6c059de8","type":"user_detail"}}}},"meta":{"message":"Successfully logged in."}}%
 ```
 
-Note down the response, because we need the slug `97201e7cce8b` (which is equivalent to the id) and bearer token `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNjg0NTE1ODM5LCJleHAiOjE2ODQ2MDIyMzksImp0aSI6IjEyYzkxMWY4LWJlZDQtNDUxNi1hZDU3LTJjNzE2OWRhODc2YSJ9.b6QQBn4zJrG2lpI7wpYDg7I93XH22NHx52loy71I3L0`
+Note down the response, because we need the slug `f95e6c059de8` (which is equivalent to the id) and bearer token `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTU4LCJleHAiOjE3NDEwMDA5NTgsImp0aSI6ImQwYTcxNWY2LWZkZjItNDQwMy05YTBhLTNhNWM1NTkzODY3MiJ9.kdnfSEprnV2PiASDtmFgR72wflxUXRAQfrkwigWgURU`
 
 We will use this user_detail slug and Bearer token to query the user's details. NOTE: BELOW IS THE STRUCTURE, IT WILL NOT WORK FOR YOU AS IS! 
 ```bash
-curl -XGET -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNjg0NTE1ODM5LCJleHAiOjE2ODQ2MDIyMzksImp0aSI6IjEyYzkxMWY4LWJlZDQtNDUxNi1hZDU3LTJjNzE2OWRhODc2YSJ9.b6QQBn4zJrG2lpI7wpYDg7I93XH22NHx52loy71I3L0" -H "Content-Type: application/json"  http://localhost:3000/api/v1/user_details/97201e7cce8b
+curl -XGET -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTU4LCJleHAiOjE3NDEwMDA5NTgsImp0aSI6ImQwYTcxNWY2LWZkZjItNDQwMy05YTBhLTNhNWM1NTkzODY3MiJ9.kdnfSEprnV2PiASDtmFgR72wflxUXRAQfrkwigWgURU" -H "Content-Type: application/json"  http://localhost:3000/api/v1/user_details/f95e6c059de8
 ```
 
 The expected response should look like
 ```bash
-{"data":{"id":"97201e7cce8b","type":"user_details","attributes":{"slug":"97201e7cce8b","email":"u1@user.com ","title":"Mr","first_name":"Jack","last_name":"Sparrow"},"relationships":{"user":{"meta":{"included":false}}}},"jsonapi":{"version":"1.0"}}%
+{"data":{"id":"f95e6c059de8","type":"user_detail","attributes":{"email":"u1@user.com ","title":"Mr","first_name":"Jack","last_name":"Sparrow"},"relationships":{"user":{"data":{"id":"1","type":"user"}}}},"meta":{"message":"Successfully returned user detail."}}%
 ```
 
 You can parse the jsonapi object for greater legibility [here](http://json.parser.online.fr/)
 
 We can also quickly change our first name
 ```bash
-curl -XPATCH -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNjg0NTE1ODM5LCJleHAiOjE2ODQ2MDIyMzksImp0aSI6IjEyYzkxMWY4LWJlZDQtNDUxNi1hZDU3LTJjNzE2OWRhODc2YSJ9.b6QQBn4zJrG2lpI7wpYDg7I93XH22NHx52loy71I3L0" -H "Content-Type: application/json" -d '{ "user_detail": { "first_name": "Jacqueline"} }' http://localhost:3000/api/v1/user_details/97201e7cce8b
+curl -XPATCH -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTU4LCJleHAiOjE3NDEwMDA5NTgsImp0aSI6ImQwYTcxNWY2LWZkZjItNDQwMy05YTBhLTNhNWM1NTkzODY3MiJ9.kdnfSEprnV2PiASDtmFgR72wflxUXRAQfrkwigWgURU" -H "Content-Type: application/json" -d '{ "user_detail": { "first_name": "Jacqueline"} }' http://localhost:3000/api/v1/user_details/f95e6c059de8
 ```
 
 For this kind of response:
 ```bash
-{"data":{"id":"97201e7cce8b","type":"user_details","attributes":{"slug":"97201e7cce8b","email":"u1@user.com ","title":"Mr","first_name":"Jacqueline","last_name":"Sparrow"},"relationships":{"user":{"meta":{"included":false}}}},"meta":{"message":"Successfully updated user details!"},"jsonapi":{"version":"1.0"}}{"data":{"id":"97201e7cce8b","type":"user_details","attributes":{"slug":"97201e7cce8b","email":"u1@user.com ","title":"Mr","first_name":"Jacqueline","last_name":"Sparrow"},"relationships":{"user":{"meta":{"included":false}}}},"meta":{"message":"Successfully updated user details!"},"jsonapi":{"version":"1.0"}}%
+{"data":{"id":"f95e6c059de8","type":"user_detail","attributes":{"email":"u1@user.com ","title":"Mr","first_name":"Jacqueline","last_name":"Sparrow"},"relationships":{"user":{"data":{"id":"1","type":"user"}}}},"meta":{"message":"Successfully updated user detail."}}% 
 ```
 
 Unfortunately, we can sign up a new user...
 ```bash
 curl -XPOST -i -H "Content-Type:   application/json" -d '{ "user": { "email":   "u2@user.com ", "password": "111111" },   "user_detail": { "title": "Mr",   "first_name": "Jamal", "last_name":   "Jardin" } }' http://localhost:3000/users/
 ```
+
+*** TBU ***
 
 To get (without headers)
 ```bash
@@ -888,22 +913,27 @@ In the `user_details_controller.rb`, unhash the two lines within the #show and #
   def show
     authorize @user_detail
 
-    render jsonapi: @user_detail,
-      include: [ :documents ],
-      status: :ok
+    options = {}
+    options[:meta] = { message: 'Successfully returned user detail.' }
+    json_hash = UserDetailSerializer.new(@user_detail, options).serializable_hash
+
+    render json: json_hash, status: 200
   end
 
   def update
     authorize @user_detail
 
+    options = {}
     if @user_detail.update(user_detail_params)
-      render  jsonapi: @user_detail,
-              meta: { message: "Successfully updated user details!" },
-              status: :ok
+      options[:meta] = { message: 'Successfully updated user detail.' }
+      json_hash = UserDetailSerializer.new(@user_detail, options).serializable_hash
+
+      render json: json_hash, status: 200
     else
-      render jsonapi_errors: @user_detail,
-        meta: { message: "Failed to update user details (Reason: #{@user_detail.errors.messages})" },
-        status: 409
+      options[:meta] = { error_message: "Failed to update user details (Reason(s): #{@user_detail.errors.full_messages})." }
+      json_hash = UserDetailSerializer.new(@user_detail, options).serializable_hash
+
+      render json: json_hash, status: 409
     end
   end
 ```
@@ -1206,7 +1236,7 @@ g push origin main
 
 `gem 'devise-jwt'`: this allows you to use devise with jwt-tokens. Read more [here](https://github.com/waiting-for-dev/devise-jwt)
 
-`gem 'jsonapi-rails'`: unfortunately not being worked on anymore, but it's a very fast and reasonably feature-rich and easy to use json-api renderer. Read more [here](https://jsonapi-rb.org/)
+`gem 'jsonapi-serializer'`: the successor to fast_jsonapi with many features, which I upgraded from `jsonapi-rails` in the previous version. Read more [here](https://github.com/jsonapi-serializer/jsonapi-serializer)
 
 `gem 'friendly_id', '~> 5.4.0'`: easy to use gem with many more additional functions. Read more [here](https://github.com/norman/friendly_id)
 
