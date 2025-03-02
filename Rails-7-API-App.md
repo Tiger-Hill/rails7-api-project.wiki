@@ -1178,10 +1178,10 @@ RSpec.describe Api::V1::UserDetailsController, type: :request do
       document = JSON.parse(response.body)
       expect(response.status).to eq(200)
       # expect(document).to have_jsonapi_object
-      expect(document['data']).to have_type('user_details')
+      expect(document['data']).to have_type('user_detail')
     end
 
-    it "updates the user's user_details - note that with the React frontend, we will realistically get an entire object back", :focus do
+    it "updates the user's user_details - note that with the React frontend, we will realistically get an entire object back" do
       patch "/api/v1/user_details/#{@valid_user_detail_1.slug}", params: {
           user_detail: {
             first_name: "Jacqueline"
@@ -1193,7 +1193,7 @@ RSpec.describe Api::V1::UserDetailsController, type: :request do
       document = JSON.parse(response.body)
       expect(response.status).to eq(200)
       # expect(document).to have_jsonapi_object
-      expect(document['data']).to have_type('user_details')
+      expect(document['data']).to have_type('user_detail')
       expect(document['data']['attributes']['first_name']).to eq('Jacqueline')
     end
 
