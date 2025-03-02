@@ -48,9 +48,10 @@ Create a .env file to store your app secrets
 touch .env
 ```
 
-Add this file to gitignore so it won't get shared on on GH with the world.
+Add this file to gitignore so it won't get shared on on GH with the world. Also adding the `coverage/` directory for later.
 ```bash
 echo '.env*' >> .gitignore
+echo './coverage/*' >> .gitignore
 ```
 
 Create a secret.
@@ -77,13 +78,13 @@ g push origin main
 
 ## Setting up devise and devise-jwt
 
-Add devise, devise-jwt, and jsonapi-rails to the gemfile. Because this is an api app, we will be using JWT for authentification. You can use a different jsonapi parser if you want.
+Add devise, devise-jwt, and jsonapi-serializer to the gemfile. Because this is an api app, we will be using JWT for authentification. You can use a different jsonapi parser if you want.
 ```ruby
 # *** Gemfile ***
 
 gem 'devise'
 gem 'devise-jwt'
-gem 'jsonapi-rails'
+gem 'jsonapi-serializer'
 ```
 
 Install devise
@@ -106,14 +107,14 @@ class User < ApplicationRecord
          :jwt_authenticatable,
          jwt_revocation_strategy: JwtDenylist
 
-  extend FriendlyId
-  friendly_id :uuid, use: [ :slugged, :finders ]
+  # extend FriendlyId
+  # friendly_id :uuid, use: [ :slugged, :finders ]
 
-  has_one :user_detail
+  # has_one :user_detail
 
-  def user_user_detail_slug
-    self.user_detail.slug
-  end
+  # def user_user_detail_slug
+  #   self.user_detail.slug
+  # end
 end
 ```
 
@@ -260,8 +261,6 @@ touch app/controllers/users/registrations_controller.rb
 
 Use this in the registrations controller
 ```ruby
-# *** registrations_controller.rb ***
-
 # *** registrations_controller.rb ***
 
 class Users::RegistrationsController < Devise::RegistrationsController
@@ -457,7 +456,7 @@ rails g migration AddSlugToUsers slug:uniq
 rails db:migrate
 ```
 
-Go to the User model and add the following
+Go to the User model and unhash the following
 ```ruby
 # *** user.rb ***
 
@@ -631,13 +630,21 @@ Go to user_detail.rb and add the following, including a small validation.
   friendly_id :uuid, use: [ :slugged, :finders ]
   validates :title, inclusion: { in: %w[Mr Ms] }
   belongs_to :user
+
+  def user_detail_user_slug
+    self.user.slug
+  end
 ```
 
-And add this to `user.rb`
+And unhash this in `user.rb`
 ```ruby
 # *** user.rb ***
 
   has_one :user_detail
+
+  def user_user_detail_slug
+    self.user_detail.slug
+  end
 ```
 
 Let's set up a controller.
@@ -662,7 +669,7 @@ class Api::V1::UserDetailsController < ApplicationController
   before_action :set_user_detail, only: [ :show, :update ]
 
   def show
-    authorize @user_detail
+    # authorize @user_detail
 
     options = {}
     options[:meta] = { message: 'Successfully returned user detail.' }
@@ -672,7 +679,7 @@ class Api::V1::UserDetailsController < ApplicationController
   end
 
   def update
-    authorize @user_detail
+    # authorize @user_detail
 
     options = {}
     if @user_detail.update(user_detail_params)
@@ -744,7 +751,7 @@ Put the below into the file `user_detail_serializer.rb`
 class UserDetailSerializer
   include JSONAPI::Serializer
 
-  belongs_to :user
+  belongs_to :user, id_method_name: :user_detail_user_slug
   set_id :slug
 
   attributes :email, :title, :first_name, :last_name
@@ -773,23 +780,22 @@ curl -XPOST -i -H "Content-Type:   application/json" -d '{ "user": { "email":   
 The response should look something like
 ```bash
 HTTP/1.1 200 OK
-X-Frame-Options: SAMEORIGIN
-X-XSS-Protection: 0
-X-Content-Type-Options: nosniff
-X-Download-Options: noopen
-X-Permitted-Cross-Domain-Policies: none
-Referrer-Policy: strict-origin-when-cross-origin
-Content-Type: application/json; charset=utf-8
-Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTI0LCJleHAiOjE3NDEwMDA5MjQsImp0aSI6IjE1NDQ3ZTc0LTMxOWEtNGFjZS1iN2Y5LTQyOGI0N2Y5ZjU2ZSJ9.gCSQ7I_nbxuZkD1KDKVJ3kMaM0TwiTnATq2SKN3AQJ8
-ETag: W/"02c15149397fe4519d60b879dbcf00ca"
-Cache-Control: max-age=0, private, must-revalidate
-X-Request-Id: 7d9a54da-d389-49e7-973f-79b89e37c949
-X-Runtime: 0.597353
-Server-Timing: sql.active_record;dur=48.54, start_processing.action_controller;dur=0.15, process_action.action_controller;dur=472.89
+x-frame-options: SAMEORIGIN
+x-xss-protection: 0
+x-content-type-options: nosniff
+x-permitted-cross-domain-policies: none
+referrer-policy: strict-origin-when-cross-origin
+content-type: application/json; charset=utf-8
 vary: Accept, Origin
-Transfer-Encoding: chunked
+authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE4NDgzLCJleHAiOjE3NDEwMDQ4ODMsImp0aSI6Ijg1Y2E3N2M2LTZkNTMtNDE2OS05ZGE5LWFmYzYzYWZkNjFlYiJ9.4mljTBwFd7FhN5iB26-htjxfcXMZwSuputwohUOmCag
+etag: W/"6426b9ce671c109d0a84056114e790de"
+cache-control: max-age=0, private, must-revalidate
+x-request-id: c2bb924d-592f-4835-9ed7-c902e56c3f7f
+x-runtime: 0.593028
+server-timing: sql.active_record;dur=38.05, start_processing.action_controller;dur=0.02, start_transaction.active_record;dur=0.01, transaction.active_record;dur=14.21, process_action.action_controller;dur=502.92
+Content-Length: 210
 
-{"data":{"id":"8142dff7f4f9","type":"user","attributes":{"email":"u1@user.com"},"relationships":{"user_detail":{"data":{"id":"f95e6c059de8","type":"user_detail"}}}},"meta":{"message":"Successfully signed up."}}%
+{"data":{"id":"4150af5f9ca2","type":"user","attributes":{"email":"u1@user.com"},"relationships":{"user_detail":{"data":{"id":"93b01c4f6f57","type":"user_detail"}}}},"meta":{"message":"Successfully signed up."}}%
 ```
 
 We will now sign in
@@ -800,47 +806,46 @@ curl -XPOST -i -H "Content-Type:   application/json" -d '{ "user": { "email":   
 The expected response looks like this
 ```bash
 HTTP/1.1 200 OK
-X-Frame-Options: SAMEORIGIN
-X-XSS-Protection: 0
-X-Content-Type-Options: nosniff
-X-Download-Options: noopen
-X-Permitted-Cross-Domain-Policies: none
-Referrer-Policy: strict-origin-when-cross-origin
-Content-Type: application/json; charset=utf-8
-Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTU4LCJleHAiOjE3NDEwMDA5NTgsImp0aSI6ImQwYTcxNWY2LWZkZjItNDQwMy05YTBhLTNhNWM1NTkzODY3MiJ9.kdnfSEprnV2PiASDtmFgR72wflxUXRAQfrkwigWgURU
-ETag: W/"ed8a80347e76e3e5eb5d95927289e56a"
-Cache-Control: max-age=0, private, must-revalidate
-X-Request-Id: d4c39d59-d985-49b5-815a-c17de4f6ddff
-X-Runtime: 0.417739
-Server-Timing: start_processing.action_controller;dur=0.26, sql.active_record;dur=4.13, instantiation.active_record;dur=0.34, process_action.action_controller;dur=379.46
+x-frame-options: SAMEORIGIN
+x-xss-protection: 0
+x-content-type-options: nosniff
+x-permitted-cross-domain-policies: none
+referrer-policy: strict-origin-when-cross-origin
+content-type: application/json; charset=utf-8
 vary: Accept, Origin
-Transfer-Encoding: chunked
+authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE4NTI4LCJleHAiOjE3NDEwMDQ5MjgsImp0aSI6IjdmN2FiZTNjLWU3NjgtNDAxYS04MWE2LTkzY2ZhNGEzZTA4OCJ9.1Ql5kUFSjTlStYjU9gojwjitSppJph07awYPrV21wtg
+etag: W/"3d5965e5678d25f0ca4d1f0b1a37daf3"
+cache-control: max-age=0, private, must-revalidate
+x-request-id: 96f43b09-5440-4b75-9b4e-12ee5a7daf8d
+x-runtime: 0.431376
+server-timing: start_processing.action_controller;dur=0.03, sql.active_record;dur=2.09, instantiation.active_record;dur=0.40, process_action.action_controller;dur=398.78
+Content-Length: 210
 
-{"data":{"id":"8142dff7f4f9","type":"user","attributes":{"email":"u1@user.com"},"relationships":{"user_detail":{"data":{"id":"f95e6c059de8","type":"user_detail"}}}},"meta":{"message":"Successfully logged in."}}%
+{"data":{"id":"4150af5f9ca2","type":"user","attributes":{"email":"u1@user.com"},"relationships":{"user_detail":{"data":{"id":"93b01c4f6f57","type":"user_detail"}}}},"meta":{"message":"Successfully logged in."}}%
 ```
 
-Note down the response, because we need the slug `f95e6c059de8` (which is equivalent to the id) and bearer token `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTU4LCJleHAiOjE3NDEwMDA5NTgsImp0aSI6ImQwYTcxNWY2LWZkZjItNDQwMy05YTBhLTNhNWM1NTkzODY3MiJ9.kdnfSEprnV2PiASDtmFgR72wflxUXRAQfrkwigWgURU`
+Note down the response, because we need the slug `93b01c4f6f57` (which is equivalent to the id for the user_detail) and bearer token `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE4NTI4LCJleHAiOjE3NDEwMDQ5MjgsImp0aSI6IjdmN2FiZTNjLWU3NjgtNDAxYS04MWE2LTkzY2ZhNGEzZTA4OCJ9.1Ql5kUFSjTlStYjU9gojwjitSppJph07awYPrV21wtg`
 
 We will use this user_detail slug and Bearer token to query the user's details. NOTE: BELOW IS THE STRUCTURE, IT WILL NOT WORK FOR YOU AS IS! 
 ```bash
-curl -XGET -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTU4LCJleHAiOjE3NDEwMDA5NTgsImp0aSI6ImQwYTcxNWY2LWZkZjItNDQwMy05YTBhLTNhNWM1NTkzODY3MiJ9.kdnfSEprnV2PiASDtmFgR72wflxUXRAQfrkwigWgURU" -H "Content-Type: application/json"  http://localhost:3000/api/v1/user_details/f95e6c059de8
+curl -XGET -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE4NTI4LCJleHAiOjE3NDEwMDQ5MjgsImp0aSI6IjdmN2FiZTNjLWU3NjgtNDAxYS04MWE2LTkzY2ZhNGEzZTA4OCJ9.1Ql5kUFSjTlStYjU9gojwjitSppJph07awYPrV21wtg" -H "Content-Type: application/json"  http://localhost:3000/api/v1/user_details/93b01c4f6f57
 ```
 
 The expected response should look like
 ```bash
-{"data":{"id":"f95e6c059de8","type":"user_detail","attributes":{"email":"u1@user.com ","title":"Mr","first_name":"Jack","last_name":"Sparrow"},"relationships":{"user":{"data":{"id":"1","type":"user"}}}},"meta":{"message":"Successfully returned user detail."}}%
+{"data":{"id":"93b01c4f6f57","type":"user_detail","attributes":{"email":"u1@user.com ","title":"Mr","first_name":"Jack","last_name":"Sparrow"},"relationships":{"user":{"data":{"id":"4150af5f9ca2","type":"user"}}}},"meta":{"message":"Successfully returned user detail."}}%
 ```
 
 You can parse the jsonapi object for greater legibility [here](http://json.parser.online.fr/)
 
 We can also quickly change our first name
 ```bash
-curl -XPATCH -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE0NTU4LCJleHAiOjE3NDEwMDA5NTgsImp0aSI6ImQwYTcxNWY2LWZkZjItNDQwMy05YTBhLTNhNWM1NTkzODY3MiJ9.kdnfSEprnV2PiASDtmFgR72wflxUXRAQfrkwigWgURU" -H "Content-Type: application/json" -d '{ "user_detail": { "first_name": "Jacqueline"} }' http://localhost:3000/api/v1/user_details/f95e6c059de8
+curl -XPATCH -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE4NTI4LCJleHAiOjE3NDEwMDQ5MjgsImp0aSI6IjdmN2FiZTNjLWU3NjgtNDAxYS04MWE2LTkzY2ZhNGEzZTA4OCJ9.1Ql5kUFSjTlStYjU9gojwjitSppJph07awYPrV21wtg" -H "Content-Type: application/json" -d '{ "user_detail": { "first_name": "Jacqueline"} }' http://localhost:3000/api/v1/user_details/93b01c4f6f57
 ```
 
 For this kind of response:
 ```bash
-{"data":{"id":"f95e6c059de8","type":"user_detail","attributes":{"email":"u1@user.com ","title":"Mr","first_name":"Jacqueline","last_name":"Sparrow"},"relationships":{"user":{"data":{"id":"1","type":"user"}}}},"meta":{"message":"Successfully updated user detail."}}% 
+{"data":{"id":"93b01c4f6f57","type":"user_detail","attributes":{"email":"u1@user.com ","title":"Mr","first_name":"Jacqueline","last_name":"Sparrow"},"relationships":{"user":{"data":{"id":"4150af5f9ca2","type":"user"}}}},"meta":{"message":"Successfully updated user detail."}}%
 ```
 
 Unfortunately, we can sign up a new user...
@@ -848,16 +853,14 @@ Unfortunately, we can sign up a new user...
 curl -XPOST -i -H "Content-Type:   application/json" -d '{ "user": { "email":   "u2@user.com ", "password": "111111" },   "user_detail": { "title": "Mr",   "first_name": "Jamal", "last_name":   "Jardin" } }' http://localhost:3000/users/
 ```
 
-*** TBU ***
-
-To get (without headers)
+To get the first user's user_details (without headers)
 ```bash
-{"data":{"id":"b5b3fd575876","type":"users","attributes":{"slug":"b5b3fd575876","email":"u2@user.com"},"relationships":{"user_detail":{"data":{"type":"user_details","id":"eb2a7d38503a"}}}},"included":[{"id":"eb2a7d38503a","type":"user_details","attributes":{"slug":"eb2a7d38503a"}}],"meta":{"message":"Successfully signed up!"},"jsonapi":{"version":"1.0"}}%
+{"data":{"id":"93b01c4f6f57","type":"user_detail","attributes":{"email":"u1@user.com ","title":"Mr","first_name":"Jacqueline","last_name":"Sparrow"},"relationships":{"user":{"data":{"id":"4150af5f9ca2","type":"user"}}}},"meta":{"message":"Successfully returned user detail."}}%
 ```
 
-But we can still rename him with u1's Bearer token. NOTE: we changed the id of the url
+But we can still rename u1 with u2's Bearer token. NOTE: we changed the id of the url
 ```bash
-curl -XPATCH -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNjg0NTE1ODM5LCJleHAiOjE2ODQ2MDIyMzksImp0aSI6IjEyYzkxMWY4LWJlZDQtNDUxNi1hZDU3LTJjNzE2OWRhODc2YSJ9.b6QQBn4zJrG2lpI7wpYDg7I93XH22NHx52loy71I3L0" -H "Content-Type: application/json" -d '{ "user_detail": { "first_name": "Jacqueline"} }' http://localhost:3000/api/v1/user_details/eb2a7d38503a
+curl -XPATCH -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE5MjY2LCJleHAiOjE3NDEwMDU2NjYsImp0aSI6IjM2YTliNmIzLThiNmQtNGIwOS1iNTFiLWMyOGE1ZmViYWIxZSJ9.986vytGQWp5cJQu_GngJ2excKj-HRrC94jqtqwKwwVw" -H "Content-Type: application/json" -d '{ "user_detail": { "first_name": "Jacqueline2"} }' http://localhost:3000/api/v1/user_details/93b01c4f6f57
 ```
 
 That's not good. Time for pundit!
@@ -889,9 +892,11 @@ Add the below to the `application_controller.rb`
 
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized
   def user_not_authorized
-    render jsonapi_errors: [],
-      meta: { message: "You are not authorized to perform this action." },
-      status: 403
+    options = {}
+    options[:meta] = { error_message: "You are not authorized to perform this action." }
+    json_hash = UserSerializer.new(nil, options).serializable_hash
+
+    render json: json_hash, status: 403
   end
 
   private
@@ -965,14 +970,14 @@ If you have not already, restart the server with `Ctrl + c` and then again
 rails s
 ```
 
-Now, we should not be able to change u2's email with u1's credentials anymore
+Now, we should not be able to view u1's user_details with u2's credentials anymore
 ```bash
-curl -XPATCH -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNjg0NTE1ODM5LCJleHAiOjE2ODQ2MDIyMzksImp0aSI6IjEyYzkxMWY4LWJlZDQtNDUxNi1hZDU3LTJjNzE2OWRhODc2YSJ9.b6QQBn4zJrG2lpI7wpYDg7I93XH22NHx52loy71I3L0" -H "Content-Type: application/json" -d '{ "user_detail": { "first_name": "Jacqueline"} }' http://localhost:3000/api/v1/user_details/eb2a7d38503a
+curl -XGET -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyIiwic2NwIjoidXNlciIsImF1ZCI6bnVsbCwiaWF0IjoxNzQwOTE5MjY2LCJleHAiOjE3NDEwMDU2NjYsImp0aSI6IjM2YTliNmIzLThiNmQtNGIwOS1iNTFiLWMyOGE1ZmViYWIxZSJ9.986vytGQWp5cJQu_GngJ2excKj-HRrC94jqtqwKwwVw" -H "Content-Type: application/json"  http://localhost:3000/api/v1/user_details/93b01c4f6f57
 ```
 
 The expected response
 ```bash
-{"meta":{"message":"You are not authorized to perform this action."},"jsonapi":{"version":"1.0"}}%
+{"data":null,"meta":{"error_message":"You are not authorized to perform this action."}}%
 ```
 
 Voila. Time to commit.
